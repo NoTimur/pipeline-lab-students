@@ -4,6 +4,8 @@ name: ci
 on:
   push:
     branches: [main]
+    tags:
+      - "v*"
 
 permissions:
   contents: read
@@ -36,6 +38,28 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      - name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/notimur/pipeline-lab
+          tags: |
+            type=sha
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+
+      - name: Set application version
+        id: app-version
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            APP_VERSION="${REF_NAME#v}"
+          else
+            APP_VERSION="$GITHUB_SHA"
+          fi
+          echo "value=$APP_VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Build image
         uses: docker/build-push-action@v6
         with:
@@ -43,17 +67,16 @@ jobs:
           push: false
           load: true
           build-args: |
-            APP_VERSION=${{ github.sha }}
-          tags: |
-            ghcr.io/notimur/pipeline-lab:${{ github.sha }}
-            ghcr.io/notimur/pipeline-lab:latest
+            APP_VERSION=${{ steps.app-version.outputs.value }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: ghcr.io/notimur/pipeline-lab:${{ github.sha }}
+          image-ref: ghcr.io/notimur/pipeline-lab:${{ steps.meta.outputs.version }}
           severity: CRITICAL
           exit-code: "1"
 
@@ -65,6 +88,11 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Push image
+        env:
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          docker push ghcr.io/notimur/pipeline-lab:${{ github.sha }}
-          docker push ghcr.io/notimur/pipeline-lab:latest
+          while IFS= read -r tag; do
+            if [[ -n "$tag" ]]; then
+              docker push "$tag"
+            fi
+          done <<< "$IMAGE_TAGS"
