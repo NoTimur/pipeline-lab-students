@@ -1,5 +1,3 @@
-# ВНИМАНИЕ: базовый образ устарел специально — на занятии Trivy покажет,
-# чем это грозит, и мы починим его вместе с преподавателем (занятие 1, шаг 4).
 FROM python:3.15.3-slim-trixie
 
 WORKDIR /app
@@ -10,8 +8,12 @@ RUN apt-get update \
 
 COPY requirements.txt .
 
-RUN pip install --no-cache-dir -r requirements.txt \
-    && pip install --no-cache-dir --upgrade "setuptools==78.1.1"
+RUN python -m pip install --no-cache-dir -r requirements.txt \
+    && python -m pip install --no-cache-dir --upgrade \
+        "setuptools==78.1.1" \
+        "jaraco.context==6.1.0" \
+        "wheel==0.46.2" \
+    && python -m pip check
 
 COPY . .
 
